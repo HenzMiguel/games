@@ -464,7 +464,7 @@ func (g *Game) drawGame(screen *ebiten.Image) {
 
 	g.drawDivider(screen)
 
-	score := fmt.Sprintf("%d : %d", p1.score, p2.score)
+	score := fmt.Sprintf("%d   %d", p1.score, p2.score)
 
 	textWidth, _ := text.Measure(score, g.scoreFace, 0)
 
