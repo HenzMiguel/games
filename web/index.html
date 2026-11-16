@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pong — WebAssembly</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #111;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas {
+      max-width: 100vmin;
+      max-height: 100vmin;
+    }
+    #loading {
+      position: fixed;
+      color: #888;
+      font-family: monospace;
+      font-size: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading">Loading pong.wasm…</div>
+  <script src="wasm_exec.js"></script>
+  <script>
+    const go = new Go();
+    const loading = document.getElementById('loading');
+
+    const instantiate = WebAssembly.instantiateStreaming
+      ? WebAssembly.instantiateStreaming(fetch('pong.wasm'), go.importObject)
+      : fetch('pong.wasm')
+          .then(r => r.arrayBuffer())
+          .then(bytes => WebAssembly.instantiate(bytes, go.importObject));
+
+    instantiate
+      .then(result => {
+        loading.remove();
+        go.run(result.instance);
+      })
+      .catch(err => {
+        loading.textContent = 'Failed to load: ' + err;
+        console.error(err);
+      });
+  </script>
+</body>
+</html>
