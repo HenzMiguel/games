@@ -1,13 +1,13 @@
-//go:build !js
+//go:build !js && !android && !ios
 
-package main
+package pong
 
 import "os"
 
-// offerURL points native builds at the relay server. Override with the
+// offerURL points native desktop builds at the relay server. Override with the
 // PONG_RELAY environment variable, e.g.:
 //
-//	PONG_RELAY=http://192.168.0.10:8080 ./games
+//	PONG_RELAY=http://192.168.0.10:8080 ./pong
 func offerURL() string {
 	base := os.Getenv("PONG_RELAY")
 	if base == "" {

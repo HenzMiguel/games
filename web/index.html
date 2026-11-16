@@ -2,20 +2,38 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pong — WebAssembly</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Pong</title>
+
+  <!-- Installable app (Android/Chrome, and Add to Home Screen on iOS). -->
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#111111">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pong">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
   <style>
     html, body {
       margin: 0;
       height: 100%;
+      height: 100dvh;
       background: #111;
       display: flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
     }
     canvas {
+      /* 4:3 logical canvas, letterboxed into whatever the view is. */
       max-width: 100vmin;
       max-height: 100vmin;
+      /* The game reads touches itself; never scroll or zoom on a drag. */
+      touch-action: none;
     }
     #loading {
       position: fixed;
@@ -47,6 +65,16 @@
         loading.textContent = 'Failed to load: ' + err;
         console.error(err);
       });
+
+    // Service worker: installable app, offline shell, wasm cached after the
+    // first load. Registered after the game starts so it never delays it.
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(err => {
+          console.warn('service worker registration failed:', err);
+        });
+      });
+    }
   </script>
 </body>
 </html>

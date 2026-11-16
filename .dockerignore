@@ -1,0 +1,6 @@
+.git
+.agents
+*.exe
+
+# Rebuilt inside the image; excluding it keeps the build context small.
+web/pong.wasm

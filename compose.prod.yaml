@@ -1,0 +1,22 @@
+services:
+  games:
+    image: ghcr.io/henzmiguel/games:latest
+    container_name: games
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 512m
+
+    # The relay terminates WebRTC itself (ICE/DTLS/SCTP), so it has to bind
+    # the host's UDP ports and advertise the host's addresses. Behind the
+    # Docker bridge the candidates would be unreachable 172.x addresses.
+    network_mode: host
+
+    environment:
+      # Caddy owns 127.0.0.1:8080 and proxies games.henzmiguel.dev to this.
+      PONG_ADDR: "127.0.0.1:8084"
+
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"

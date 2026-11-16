@@ -1,4 +1,4 @@
-package main
+package pong
 
 import (
 	"bytes"
@@ -39,6 +39,7 @@ type Game struct {
 	mode      mode
 	net       *netConn
 	role      string // "host" (P1, authoritative) or "guest" (P2)
+	quick     bool   // waiting for a quickmatch opponent (no room code)
 	local2P   bool   // both paddles on this keyboard
 	room      string
 	joinInput string
@@ -60,8 +61,18 @@ const (
 	paddleSpeed   = 5.0
 	acceleration  = 1.2
 	maxMultiplier = 3.0
-	screenWidth   = 800
-	screenHeight  = 600
+	// screenWidth/screenHeight are the logical resolution the game draws
+	// in. Everything in the game (paddle positions, scoring, Layout) is
+	// expressed in these units, so changing them changes gameplay.
+	screenWidth  = 800
+	screenHeight = 600
+
+	// WindowWidth/WindowHeight are the desktop window size. The game is
+	// still rendered at screenWidth x screenHeight and scaled to fit, so
+	// these can be changed freely without touching gameplay. Mobile builds
+	// ignore them (the view is the whole screen).
+	WindowWidth  = 1200
+	WindowHeight = 900
 
 	paddleOffset = 20
 
@@ -122,14 +133,15 @@ func (g *Game) resetMatch() {
 	g.ball.Reset(screenHeight, screenWidth)
 }
 
-func (g *Game) startConnect(room string, create bool) {
+func (g *Game) startConnect(room string, create, quick bool) {
 	g.mode = modeConnecting
 	g.status = "Connecting…"
 	g.local2P = false
+	g.quick = quick
 	g.role = ""
 	g.room = ""
 	go func() {
-		conn, role, roomCode, err := connect(room, create)
+		conn, role, roomCode, err := connect(room, create, quick)
 		g.connCh <- connResult{conn, role, roomCode, err}
 	}()
 }
@@ -140,6 +152,7 @@ func (g *Game) leaveToMenu(msg string) {
 		g.net = nil
 	}
 	g.local2P = false
+	g.quick = false
 	g.role = ""
 	g.resetMatch()
 	g.status = msg
@@ -202,55 +215,71 @@ func (g *Game) Update() error {
 
 	switch g.mode {
 	case modeMenu:
+		if g.taps(g.menuButtons()) {
+			break
+		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyH) {
-			g.startConnect("", true)
+			g.startConnect("", true, false)
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyJ) {
 			g.joinInput = ""
 			g.mode = modeJoin
 		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyK) {
+			g.startConnect("", false, true)
+		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyL) {
-			g.local2P = true
-			g.role = "host"
-			g.p1.up, g.p1.down = ebiten.KeyA, ebiten.KeyD
-			g.p2.up, g.p2.down = ebiten.KeyArrowLeft, ebiten.KeyArrowRight
-			g.p2.remote = false
-			g.resetMatch()
-			g.mode = modePlaying
+			g.startLocal2P()
 		}
 
 	case modeJoin:
+		if g.taps(g.joinButtons()) {
+			break
+		}
 		for _, r := range ebiten.AppendInputChars(nil) {
-			if len(g.joinInput) < 4 && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
-				g.joinInput += string(unicode.ToUpper(r))
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				g.typeJoinChar(string(unicode.ToUpper(r)))
 			}
 		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyBackspace) && len(g.joinInput) > 0 {
-			g.joinInput = g.joinInput[:len(g.joinInput)-1]
+		if inpututil.IsKeyJustPressed(ebiten.KeyBackspace) {
+			g.backspaceJoin()
 		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) && len(g.joinInput) == 4 {
-			g.startConnect(g.joinInput, false)
+		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
+			g.confirmJoin()
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 			g.mode = modeMenu
 		}
 
 	case modeConnecting:
+		if g.taps(g.cancelButtons(func() {
+			g.status = "Canceled"
+			g.mode = modeMenu
+		})) {
+			break
+		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 			g.status = "Canceled"
 			g.mode = modeMenu
 		}
 
 	case modeHostWait:
+		if g.taps(g.cancelButtons(func() { g.leaveToMenu("Canceled") })) {
+			break
+		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 			g.leaveToMenu("Canceled")
 		}
 
 	case modePlaying:
+		if g.taps(g.menuButtonButtons()) {
+			return nil
+		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 			g.leaveToMenu("Left the game")
 			return nil
 		}
+		g.trackTouch()
 		switch {
 		case g.local2P, g.role == "host":
 			g.updatePhysics()
@@ -268,23 +297,15 @@ func (g *Game) Update() error {
 		}
 
 	case modeGameOver:
+		if g.taps(g.gameOverButtons()) {
+			break
+		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 			g.leaveToMenu("Left the game")
 			return nil
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyR) {
-			switch {
-			case g.local2P, g.role == "host":
-				g.resetMatch()
-				g.mode = modePlaying
-				if g.net != nil {
-					g.net.send(marshalMsg(simpleMsg{Type: msgStart}))
-				}
-			case g.role == "guest":
-				if g.net.send(marshalMsg(simpleMsg{Type: msgRematch})) {
-					g.status = "Rematch requested…"
-				}
-			}
+			g.requestRematch()
 		}
 	}
 
@@ -414,37 +435,66 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	switch g.mode {
 	case modeMenu:
 		g.drawCentered(screen, "P O N G", 110, g.scoreFace)
-		g.drawCentered(screen, "[H] Host a game", 250, g.menuFace)
-		g.drawCentered(screen, "[J] Join a game", 310, g.menuFace)
-		g.drawCentered(screen, "[L] Local 2 players", 370, g.menuFace)
-		g.drawCentered(screen, fmt.Sprintf("First to %d wins", winScore), 450, g.menuFace)
+		g.drawButtons(screen, g.menuButtons())
+		g.drawCentered(screen, fmt.Sprintf("First to %d wins", winScore), 500, g.menuFace)
 		g.drawStatus(screen)
 
 	case modeJoin:
-		g.drawCentered(screen, "Enter room code:", 240, g.menuFace)
+		g.drawCentered(screen, "Enter room code:", 85, g.menuFace)
 		cursor := ""
 		if g.ticks/30%2 == 0 {
 			cursor = "_"
 		}
-		g.drawCentered(screen, g.joinInput+cursor, 310, g.scoreFace)
-		g.drawCentered(screen, "[Enter] Join   [Esc] Back", 390, g.menuFace)
+		g.drawCentered(screen, g.joinInput+cursor, 128, g.scoreFace)
+		g.drawButtons(screen, g.joinButtons())
+		g.drawCentered(screen, "[Enter] Join   [Esc] Back", 545, g.menuFace)
 
 	case modeConnecting:
-		g.drawCentered(screen, "Connecting…", 280, g.menuFace)
-		g.drawCentered(screen, "[Esc] Cancel", 350, g.menuFace)
+		g.drawCentered(screen, "Connecting…", 240, g.menuFace)
+		g.drawButtons(screen, g.cancelButtons(func() {
+			g.status = "Canceled"
+			g.mode = modeMenu
+		}))
 
 	case modeHostWait:
-		g.drawCentered(screen, "Room code:", 200, g.menuFace)
-		g.drawCentered(screen, g.room, 270, g.scoreFace)
-		g.drawCentered(screen, "Waiting for opponent…", 350, g.menuFace)
-		g.drawCentered(screen, "[Esc] Cancel", 410, g.menuFace)
+		if g.quick {
+			g.drawCentered(screen, "Quick match", 200, g.menuFace)
+			g.drawCentered(screen, "Searching for opponent…", 270, g.menuFace)
+		} else {
+			g.drawCentered(screen, "Room code:", 190, g.menuFace)
+			g.drawCentered(screen, g.room, 240, g.scoreFace)
+			g.drawCentered(screen, "Waiting for opponent…", 320, g.menuFace)
+		}
+		g.drawButtons(screen, g.cancelButtons(func() { g.leaveToMenu("Canceled") }))
 
 	case modePlaying, modeGameOver:
 		g.drawGame(screen)
 		if g.mode == modeGameOver {
-			g.drawCentered(screen, fmt.Sprintf("Player %d wins!", g.winner), 260, g.scoreFace)
-			g.drawCentered(screen, "[R] Rematch   [Esc] Menu", 340, g.menuFace)
+			g.drawCentered(screen, fmt.Sprintf("Player %d wins!", g.winner), 250, g.scoreFace)
+			g.drawButtons(screen, g.gameOverButtons())
+			g.drawStatus(screen)
+			break
 		}
+		g.drawButtons(screen, g.menuButtonButtons())
+	}
+}
+
+// drawButtons renders tappable controls: a filled rectangle, a border, and a
+// centered label. The same rectangles are hit-tested in Update.
+func (g *Game) drawButtons(screen *ebiten.Image, buttons []button) {
+	fill := color.RGBA{38, 38, 46, 255}
+	border := color.RGBA{190, 190, 200, 255}
+	for _, b := range buttons {
+		x, y := float32(b.rect.Min.X), float32(b.rect.Min.Y)
+		w, h := float32(b.rect.Dx()), float32(b.rect.Dy())
+		vector.FillRect(screen, x, y, w, h, fill, false)
+		vector.StrokeRect(screen, x, y, w, h, 2, border, false)
+
+		tw, th := text.Measure(b.label, g.menuFace, 0)
+		op := &text.DrawOptions{}
+		op.GeoM.Translate(float64(x)+(float64(w)-tw)/2, float64(y)+(float64(h)-th)/2)
+		op.ColorScale.ScaleWithColor(color.White)
+		text.Draw(screen, b.label, g.menuFace, op)
 	}
 }
 
@@ -514,10 +564,9 @@ func loadImage(path string) *ebiten.Image {
 	return img
 }
 
-func main() {
-	ebiten.SetWindowSize(screenWidth, screenHeight)
-	ebiten.SetWindowTitle("Pong")
-
+// New builds a game with its sprites and fonts loaded. It is shared by the
+// desktop/wasm entry point (cmd/pong) and the mobile binding (mobile).
+func New() *Game {
 	p1 := loadImage("assets/bar.png")
 	p2 := loadImage("assets/bar.png")
 	ball := loadImage("assets/ball.png")
@@ -526,16 +575,12 @@ func main() {
 
 	s, _ := text.NewGoTextFaceSource(bytes.NewReader(fonts.MPlus1pRegular_ttf))
 
-	game := &Game{
+	return &Game{
 		p1:        InitPlayer(p1, ebiten.KeyArrowUp, ebiten.KeyArrowDown, paddleOffset),
 		p2:        InitPlayer(p2, ebiten.KeyArrowLeft, ebiten.KeyArrowRight, screenWidth-paddleOffset-paddleW),
 		ball:      InitBall(ball, screenHeight, screenWidth),
 		scoreFace: &text.GoTextFace{Source: s, Size: 64},
 		menuFace:  &text.GoTextFace{Source: s, Size: 36},
 		connCh:    make(chan connResult, 1),
-	}
-
-	if err := ebiten.RunGame(game); err != nil {
-		log.Fatal(err)
 	}
 }

@@ -1,4 +1,4 @@
-package main
+package pong
 
 // Client side of the relayed WebRTC connection. The relay server
 // (see server/) terminates one peer connection per client and forwards
@@ -18,6 +18,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +39,7 @@ type offerRequest struct {
 	SDP    string `json:"sdp"`
 	Room   string `json:"room"`
 	Create bool   `json:"create"`
+	Quick  bool   `json:"quick"`
 }
 
 type offerResponse struct {
@@ -44,6 +47,39 @@ type offerResponse struct {
 	Role  string `json:"role,omitempty"`
 	Room  string `json:"room,omitempty"`
 	Error string `json:"error,omitempty"`
+}
+
+// defaultSTUN is what makes a player outside the relay's LAN reachable: each
+// peer gathers a reflexive (public) candidate and the two sides hole-punch to
+// each other. Without it only host candidates exist, which are useless across
+// NAT. PONG_STUN (comma separated URLs) replaces the list, e.g. to use a
+// self-hosted STUN server.
+var defaultSTUN = []string{
+	"stun:stun.l.google.com:19302",
+	"stun:stun1.l.google.com:19302",
+}
+
+// stunURLs returns the configured STUN servers.
+func stunURLs() []string {
+	if v := strings.TrimSpace(os.Getenv("PONG_STUN")); v != "" {
+		var urls []string
+		for _, u := range strings.Split(v, ",") {
+			if u = strings.TrimSpace(u); u != "" {
+				urls = append(urls, u)
+			}
+		}
+		if len(urls) > 0 {
+			return urls
+		}
+	}
+	return defaultSTUN
+}
+
+// iceConfiguration is the peer connection settings used on every platform.
+func iceConfiguration() webrtc.Configuration {
+	return webrtc.Configuration{
+		ICEServers: []webrtc.ICEServer{{URLs: stunURLs()}},
+	}
 }
 
 // netConn owns the peer connection and both data channels. Incoming
@@ -107,8 +143,10 @@ func (n *netConn) recvGame() []string {
 }
 
 // signalPost sends the SDP offer to the relay and returns its answer.
-func signalPost(sdp, room string, create bool) (*offerResponse, error) {
-	body, _ := json.Marshal(offerRequest{SDP: sdp, Room: room, Create: create})
+// quick asks the relay to pair us with another client looking for a game
+// instead of using an explicit room.
+func signalPost(sdp, room string, create, quick bool) (*offerResponse, error) {
+	body, _ := json.Marshal(offerRequest{SDP: sdp, Room: room, Create: create, Quick: quick})
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Post(offerURL(), "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -150,9 +188,10 @@ func (n *netConn) waitOpen(opened chan string) error {
 
 // connect performs the signaling handshake with the relay and returns a
 // connection with both data channels open, the assigned role ("host" or
-// "guest"), and the room code.
-func connect(room string, create bool) (*netConn, string, string, error) {
-	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+// "guest"), and the room code. With quick set, the relay pairs us with a
+// waiting opponent and room is ignored.
+func connect(room string, create, quick bool) (*netConn, string, string, error) {
+	pc, err := webrtc.NewPeerConnection(iceConfiguration())
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -212,7 +251,7 @@ func connect(room string, create bool) (*netConn, string, string, error) {
 	case <-time.After(gatherTimeout):
 	}
 
-	or, err := signalPost(pc.LocalDescription().SDP, room, create)
+	or, err := signalPost(pc.LocalDescription().SDP, room, create, quick)
 	if err != nil {
 		n.close()
 		return nil, "", "", err

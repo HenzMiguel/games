@@ -1,4 +1,4 @@
-package main
+package pong
 
 import "encoding/json"
 

@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,13 @@ const (
 	roomCodeLength  = 4
 	// alphabet without ambiguous characters (no 0/O, 1/I)
 	roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+	// Each peer connection binds one UDP port for ICE/DTLS/SCTP. Random
+	// ephemeral ports cannot be allowlisted in a host firewall, so the
+	// relay uses a fixed range. Keep it in sync with the ufw rule in the
+	// deployment (see DEPLOY.md).
+	iceUDPPortMin = 40000
+	iceUDPPortMax = 40499
 )
 
 type peer struct {
@@ -41,6 +49,42 @@ func (p *peer) channel(label string) *webrtc.DataChannel {
 type room struct {
 	code  string
 	peers []*peer
+	// quick marks rooms created by quickmatch: they are not addressable
+	// by code, they only exist to pair two clients that both asked for
+	// an opponent.
+	quick bool
+}
+
+// defaultSTUN is mirrored from the client (net.go). The relay needs it too:
+// without a reflexive candidate it can only advertise its LAN addresses, so a
+// player outside the LAN has nothing to hole-punch to. PONG_STUN (comma
+// separated URLs) replaces the list.
+var defaultSTUN = []string{
+	"stun:stun.l.google.com:19302",
+	"stun:stun1.l.google.com:19302",
+}
+
+// stunURLs returns the configured STUN servers.
+func stunURLs() []string {
+	if v := strings.TrimSpace(os.Getenv("PONG_STUN")); v != "" {
+		var urls []string
+		for _, u := range strings.Split(v, ",") {
+			if u = strings.TrimSpace(u); u != "" {
+				urls = append(urls, u)
+			}
+		}
+		if len(urls) > 0 {
+			return urls
+		}
+	}
+	return defaultSTUN
+}
+
+// iceConfiguration is the peer connection settings for every relayed peer.
+func iceConfiguration() webrtc.Configuration {
+	return webrtc.Configuration{
+		ICEServers: []webrtc.ICEServer{{URLs: stunURLs()}},
+	}
 }
 
 type relayServer struct {
@@ -53,6 +97,8 @@ func newRelayServer() *relayServer {
 	// Browsers offer mDNS (.local) host candidates; let Pion resolve them.
 	se := webrtc.SettingEngine{}
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeQueryOnly)
+	// Deterministic UDP ports: see iceUDPPortMin/iceUDPPortMax.
+	se.SetEphemeralUDPPortRange(iceUDPPortMin, iceUDPPortMax)
 
 	return &relayServer{
 		api:   webrtc.NewAPI(webrtc.WithSettingEngine(se)),
@@ -64,6 +110,7 @@ type offerRequest struct {
 	SDP    string `json:"sdp"`
 	Room   string `json:"room"`
 	Create bool   `json:"create"`
+	Quick  bool   `json:"quick"`
 }
 
 type offerResponse struct {
@@ -93,14 +140,32 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	var rm *room
 	role := "host"
-	if req.Create {
+	switch {
+	case req.Quick:
+		// Quickmatch: pair with a client already waiting for an
+		// opponent, otherwise wait for one. The first client becomes
+		// the host (authoritative), the second the guest.
+		for _, r := range s.rooms {
+			if r.quick && len(r.peers) < maxPeersPerRoom {
+				rm = r
+				break
+			}
+		}
+		if rm != nil {
+			role = "guest"
+		} else {
+			rm = &room{code: s.newRoomCodeLocked(), quick: true}
+			s.rooms[rm.code] = rm
+		}
+	case req.Create:
 		rm = &room{code: s.newRoomCodeLocked()}
 		s.rooms[rm.code] = rm
-	} else {
+	default:
 		role = "guest"
 		code := strings.ToUpper(strings.TrimSpace(req.Room))
 		rm = s.rooms[code]
-		if rm == nil {
+		// Quickmatch rooms are transient and not addressable by code.
+		if rm == nil || rm.quick {
 			s.mu.Unlock()
 			writeJSON(w, http.StatusNotFound, offerResponse{Error: "room not found"})
 			return
@@ -115,7 +180,7 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 	rm.peers = append(rm.peers, p)
 	s.mu.Unlock()
 
-	pc, err := s.api.NewPeerConnection(webrtc.Configuration{})
+	pc, err := s.api.NewPeerConnection(iceConfiguration())
 	if err != nil {
 		s.teardown(rm, p)
 		writeJSON(w, http.StatusInternalServerError, offerResponse{Error: err.Error()})
@@ -183,7 +248,11 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 	case <-time.After(10 * time.Second):
 	}
 
-	log.Printf("room %s: %s connected (%d/%d peers)", rm.code, role, len(rm.peers), maxPeersPerRoom)
+	kind := "room"
+	if rm.quick {
+		kind = "quickmatch"
+	}
+	log.Printf("%s %s: %s connected (%d/%d peers)", kind, rm.code, role, len(rm.peers), maxPeersPerRoom)
 	writeJSON(w, http.StatusOK, offerResponse{
 		SDP:  pc.LocalDescription().SDP,
 		Role: role,
@@ -306,12 +375,23 @@ func main() {
 	if err := mime.AddExtensionType(".wasm", "application/wasm"); err != nil {
 		log.Fatal(err)
 	}
+	// Required for the PWA manifest to be accepted by browsers.
+	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {
+		log.Fatal(err)
+	}
 
 	addr := ":8080"
-	log.Printf("Serving Pong at http://localhost%s", addr)
-	for _, ip := range lanIPv4s() {
-		log.Printf("On your local network: http://%s%s", ip, addr)
+	if v := os.Getenv("PONG_ADDR"); v != "" {
+		addr = v
 	}
+	port := addr[strings.LastIndex(addr, ":")+1:]
+
+	log.Printf("Serving Pong on %s", addr)
+	for _, ip := range lanIPv4s() {
+		log.Printf("On your local network: http://%s", net.JoinHostPort(ip, port))
+	}
+	log.Printf("WebRTC ICE UDP ports: %d-%d (must be reachable by players)", iceUDPPortMin, iceUDPPortMax)
+	log.Printf("STUN servers: %s", strings.Join(stunURLs(), ", "))
 	log.Fatal(http.ListenAndServe(addr, newRelayServer().handler()))
 }
 

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,7 +30,7 @@ func collect(dc *webrtc.DataChannel, ch chan string) {
 }
 
 // signal performs the HTTP part of the handshake and returns the response.
-func signal(t *testing.T, url, roomCode string, create bool, pc *webrtc.PeerConnection) (int, offerResponse) {
+func signal(t *testing.T, url, roomCode string, create, quick bool, pc *webrtc.PeerConnection) (int, offerResponse) {
 	t.Helper()
 
 	offer, err := pc.CreateOffer(nil)
@@ -44,6 +46,7 @@ func signal(t *testing.T, url, roomCode string, create bool, pc *webrtc.PeerConn
 		SDP:    pc.LocalDescription().SDP,
 		Room:   roomCode,
 		Create: create,
+		Quick:  quick,
 	})
 	resp, err := http.Post(url+"/api/offer", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -78,7 +81,7 @@ func newTestPC(t *testing.T) *webrtc.PeerConnection {
 }
 
 // dial creates a two-channel client connected to the relay at url.
-func dial(t *testing.T, url, roomCode string, create bool) (*testClient, offerResponse) {
+func dial(t *testing.T, url, roomCode string, create, quick bool) (*testClient, offerResponse) {
 	t.Helper()
 
 	c := &testClient{
@@ -112,7 +115,7 @@ func dial(t *testing.T, url, roomCode string, create bool) (*testClient, offerRe
 	c.game.OnOpen(onOpen("game"))
 	collect(c.game, c.gameIn)
 
-	status, or := signal(t, url, roomCode, create, c.pc)
+	status, or := signal(t, url, roomCode, create, quick, c.pc)
 	if status != http.StatusOK {
 		t.Fatalf("signal status = %d, error = %q", status, or.Error)
 	}
@@ -146,7 +149,7 @@ func TestRelayEndToEnd(t *testing.T) {
 	defer ts.Close()
 
 	// 1. Host creates a room.
-	host, hostResp := dial(t, ts.URL, "", true)
+	host, hostResp := dial(t, ts.URL, "", true, false)
 	if hostResp.Role != "host" {
 		t.Fatalf("role = %q, want host", hostResp.Role)
 	}
@@ -155,7 +158,7 @@ func TestRelayEndToEnd(t *testing.T) {
 	}
 
 	// 2. Guest joins with the code.
-	guest, guestResp := dial(t, ts.URL, hostResp.Room, false)
+	guest, guestResp := dial(t, ts.URL, hostResp.Room, false, false)
 	if guestResp.Role != "guest" {
 		t.Fatalf("role = %q, want guest", guestResp.Role)
 	}
@@ -194,10 +197,110 @@ func TestRelayEndToEnd(t *testing.T) {
 	if _, err := pc3.CreateDataChannel("ctrl", nil); err != nil {
 		t.Fatalf("CreateDataChannel 3: %v", err)
 	}
-	status, or := signal(t, ts.URL, hostResp.Room, false, pc3)
+	status, or := signal(t, ts.URL, hostResp.Room, false, false, pc3)
 	if status != http.StatusConflict {
 		t.Fatalf("third join status = %d (%q), want 409", status, or.Error)
 	}
+}
+
+func TestQuickMatchPairsClients(t *testing.T) {
+	ts := httptest.NewServer(newRelayServer().handler())
+	defer ts.Close()
+
+	// 1. First quickmatch client waits for an opponent as host.
+	first, firstResp := dial(t, ts.URL, "", false, true)
+	if firstResp.Role != "host" {
+		t.Fatalf("first role = %q, want host", firstResp.Role)
+	}
+
+	// 2. Second quickmatch client is paired into the same room as guest.
+	second, secondResp := dial(t, ts.URL, "", false, true)
+	if secondResp.Role != "guest" {
+		t.Fatalf("second role = %q, want guest", secondResp.Role)
+	}
+	if secondResp.Room != firstResp.Room {
+		t.Fatalf("rooms differ: %q vs %q", firstResp.Room, secondResp.Room)
+	}
+
+	// 3. The host is notified on the ctrl channel, as with a code join.
+	if m := waitMsg(t, first.ctrlIn, "peer_joined"); m != `{"type":"peer_joined"}` {
+		t.Fatalf("unexpected host message: %s", m)
+	}
+
+	// 4. Messages flow between the paired clients.
+	if err := second.game.SendText(`{"type":"input","y":7}`); err != nil {
+		t.Fatalf("second send: %v", err)
+	}
+	if m := waitMsg(t, first.gameIn, "relayed input"); m != `{"type":"input","y":7}` {
+		t.Fatalf("first got %q", m)
+	}
+
+	// 5. Quickmatch rooms are not addressable: joining by code fails, and
+	// the full room is skipped by a third quickmatch client, which waits
+	// for its own opponent instead.
+	pc := newTestPC(t)
+	if _, err := pc.CreateDataChannel("ctrl", nil); err != nil {
+		t.Fatalf("CreateDataChannel: %v", err)
+	}
+	status, or := signal(t, ts.URL, firstResp.Room, false, false, pc)
+	if status != http.StatusNotFound {
+		t.Fatalf("join quick room by code = %d (%q), want 404", status, or.Error)
+	}
+
+	_, thirdResp := dial(t, ts.URL, "", false, true)
+	if thirdResp.Role != "host" {
+		t.Fatalf("third role = %q, want host", thirdResp.Role)
+	}
+	if thirdResp.Room == firstResp.Room {
+		t.Fatalf("third client reused full room %q", thirdResp.Room)
+	}
+}
+
+// TestGathersPublicCandidate verifies that this host can reach a STUN server
+// and therefore advertise a public (srflx) candidate, which is what lets a
+// player outside the relay's LAN hole-punch in. Depends on outbound network
+// access, so it is opt-in.
+func TestGathersPublicCandidate(t *testing.T) {
+	if os.Getenv("PONG_TEST_STUN") == "" {
+		t.Skip("set PONG_TEST_STUN=1 to check outbound STUN reachability")
+	}
+
+	pc, err := newRelayServer().api.NewPeerConnection(iceConfiguration())
+	if err != nil {
+		t.Fatalf("NewPeerConnection: %v", err)
+	}
+	defer pc.Close()
+
+	// ICE only gathers for negotiated media/data lines, so this mirrors the
+	// real offer, which always carries the two data channels.
+	if _, err := pc.CreateDataChannel("ctrl", nil); err != nil {
+		t.Fatalf("CreateDataChannel: %v", err)
+	}
+
+	offer, err := pc.CreateOffer(nil)
+	if err != nil {
+		t.Fatalf("CreateOffer: %v", err)
+	}
+	if err := pc.SetLocalDescription(offer); err != nil {
+		t.Fatalf("SetLocalDescription: %v", err)
+	}
+	select {
+	case <-webrtc.GatheringCompletePromise(pc):
+	case <-time.After(20 * time.Second):
+		t.Fatal("gathering timed out")
+	}
+
+	sdp := pc.LocalDescription().SDP
+	var reflexive []string
+	for _, line := range strings.Split(sdp, "\n") {
+		if strings.Contains(line, " typ srflx") {
+			reflexive = append(reflexive, strings.TrimSpace(line))
+		}
+	}
+	if len(reflexive) == 0 {
+		t.Fatalf("no reflexive candidate; STUN unreachable from this host:\n%s", sdp)
+	}
+	t.Logf("public candidate: %s", strings.Join(reflexive, " | "))
 }
 
 func TestJoinMissingRoom(t *testing.T) {
@@ -208,7 +311,7 @@ func TestJoinMissingRoom(t *testing.T) {
 	if _, err := pc.CreateDataChannel("ctrl", nil); err != nil {
 		t.Fatalf("CreateDataChannel: %v", err)
 	}
-	status, or := signal(t, ts.URL, "ZZZZ", false, pc)
+	status, or := signal(t, ts.URL, "ZZZZ", false, false, pc)
 	if status != http.StatusNotFound {
 		t.Fatalf("status = %d (%q), want 404", status, or.Error)
 	}
@@ -218,9 +321,9 @@ func TestPeerLeftNotification(t *testing.T) {
 	ts := httptest.NewServer(newRelayServer().handler())
 	defer ts.Close()
 
-	host, hostResp := dial(t, ts.URL, "", true)
+	host, hostResp := dial(t, ts.URL, "", true, false)
 
-	guest, _ := dial(t, ts.URL, hostResp.Room, false)
+	guest, _ := dial(t, ts.URL, hostResp.Room, false, false)
 
 	if m := waitMsg(t, host.ctrlIn, "peer_joined"); m != `{"type":"peer_joined"}` {
 		t.Fatalf("unexpected host message: %s", m)
@@ -240,7 +343,7 @@ func TestPeerLeftNotification(t *testing.T) {
 	if _, err := pc.CreateDataChannel("ctrl", nil); err != nil {
 		t.Fatalf("CreateDataChannel: %v", err)
 	}
-	status, or := signal(t, ts.URL, hostResp.Room, false, pc)
+	status, or := signal(t, ts.URL, hostResp.Room, false, false, pc)
 	if status != http.StatusNotFound {
 		t.Fatalf("status after teardown = %d (%q), want 404", status, or.Error)
 	}
