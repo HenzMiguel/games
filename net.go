@@ -6,10 +6,11 @@ package main
 // so "ctrl" stays reliable/ordered and "game" stays
 // unreliable/unordered end to end.
 //
-// Every hop is a WebRTC data channel: native builds use Pion
-// (net_pion.go), browser builds use the browser's RTCPeerConnection via
-// syscall/js (net_js.go). This file holds the platform-independent
-// parts: the message queues, the signaling POST, and the open wait.
+// pion/webrtc is used on every platform: natively it runs its own
+// ICE/DTLS/SCTP stack, and on js/wasm its build-tagged implementation
+// delegates to the browser's RTCPeerConnection — the only WebRTC stack
+// with real network access inside a browser (Go's net package is a fake
+// on js/wasm, so a pure-Go ICE could never send or receive a packet).
 
 import (
 	"bytes"
@@ -19,6 +20,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/pion/webrtc/v4"
 )
 
 const (
@@ -43,18 +46,13 @@ type offerResponse struct {
 	Error string `json:"error,omitempty"`
 }
 
-// transport is the platform-specific WebRTC endpoint.
-type transport interface {
-	sendCtrl(s string) error
-	sendGame(s string) error
-	close() error
-}
-
-// netConn owns the connection and both data channels. Incoming messages
-// are queued and drained once per frame by the game loop, so all game
-// state stays on the main goroutine.
+// netConn owns the peer connection and both data channels. Incoming
+// messages are queued and drained once per frame by the game loop, so
+// all game state stays on the main goroutine.
 type netConn struct {
-	transport
+	pc   *webrtc.PeerConnection
+	ctrl *webrtc.DataChannel
+	game *webrtc.DataChannel
 
 	closed chan string
 	once   sync.Once
@@ -62,21 +60,6 @@ type netConn struct {
 	mu     sync.Mutex
 	ctrlIn []string
 	gameIn []string
-}
-
-func newNetConn(t transport) *netConn {
-	return &netConn{transport: t, closed: make(chan string, 1)}
-}
-
-// enqueue appends an incoming message to the queue of its channel.
-func (n *netConn) enqueue(label, msg string) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if label == "ctrl" {
-		n.ctrlIn = append(n.ctrlIn, msg)
-	} else {
-		n.gameIn = append(n.gameIn, msg)
-	}
 }
 
 // shutdown tears down the connection exactly once. A non-empty reason is
@@ -87,7 +70,7 @@ func (n *netConn) shutdown(reason string) {
 		if reason != "" {
 			n.closed <- reason
 		}
-		_ = n.transport.close()
+		_ = n.pc.Close()
 	})
 }
 
@@ -96,13 +79,13 @@ func (n *netConn) close() { n.shutdown("") }
 
 // send queues a control message; false means it could not be queued.
 func (n *netConn) send(s string) bool {
-	return n.transport.sendCtrl(s) == nil
+	return n.ctrl.SendText(s) == nil
 }
 
 // sendGame queues a state/input message on the lossy channel. Dropped
 // packets are fine by design: the next frame carries fresh data.
 func (n *netConn) sendGame(s string) {
-	_ = n.transport.sendGame(s)
+	_ = n.game.SendText(s)
 }
 
 // recv drains the pending reliable messages.
@@ -163,4 +146,100 @@ func (n *netConn) waitOpen(opened chan string) error {
 		}
 	}
 	return nil
+}
+
+// connect performs the signaling handshake with the relay and returns a
+// connection with both data channels open, the assigned role ("host" or
+// "guest"), and the room code.
+func connect(room string, create bool) (*netConn, string, string, error) {
+	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		return nil, "", "", err
+	}
+
+	// Control: reliable and ordered (Pion defaults).
+	ctrl, err := pc.CreateDataChannel("ctrl", nil)
+	if err != nil {
+		_ = pc.Close()
+		return nil, "", "", err
+	}
+	// Game state: unreliable and unordered, like UDP.
+	unordered := false
+	noRetransmits := uint16(0)
+	game, err := pc.CreateDataChannel("game", &webrtc.DataChannelInit{
+		Ordered:        &unordered,
+		MaxRetransmits: &noRetransmits,
+	})
+	if err != nil {
+		_ = pc.Close()
+		return nil, "", "", err
+	}
+
+	n := &netConn{pc: pc, ctrl: ctrl, game: game, closed: make(chan string, 1)}
+
+	ctrl.OnMessage(func(m webrtc.DataChannelMessage) { n.enqueue("ctrl", string(m.Data)) })
+	game.OnMessage(func(m webrtc.DataChannelMessage) { n.enqueue("game", string(m.Data)) })
+
+	opened := make(chan string, 2)
+	ctrl.OnOpen(func() { opened <- "ctrl" })
+	game.OnOpen(func() { opened <- "game" })
+
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		// Run in a goroutine: shutdown closes the connection, which
+		// must not run inside the callback.
+		switch state {
+		case webrtc.PeerConnectionStateDisconnected:
+			go n.shutdown("connection lost")
+		case webrtc.PeerConnectionStateFailed:
+			go n.shutdown("connection failed")
+		case webrtc.PeerConnectionStateClosed:
+			go n.shutdown("connection closed")
+		}
+	})
+
+	// Non-trickle ICE: gather all candidates before sending the offer.
+	offer, err := pc.CreateOffer(nil)
+	if err != nil {
+		n.close()
+		return nil, "", "", err
+	}
+	if err = pc.SetLocalDescription(offer); err != nil {
+		n.close()
+		return nil, "", "", err
+	}
+	select {
+	case <-webrtc.GatheringCompletePromise(pc):
+	case <-time.After(gatherTimeout):
+	}
+
+	or, err := signalPost(pc.LocalDescription().SDP, room, create)
+	if err != nil {
+		n.close()
+		return nil, "", "", err
+	}
+
+	err = pc.SetRemoteDescription(webrtc.SessionDescription{
+		Type: webrtc.SDPTypeAnswer,
+		SDP:  or.SDP,
+	})
+	if err != nil {
+		n.close()
+		return nil, "", "", err
+	}
+
+	if err := n.waitOpen(opened); err != nil {
+		return nil, "", "", err
+	}
+	return n, or.Role, or.Room, nil
+}
+
+// enqueue appends an incoming message to the queue of its channel.
+func (n *netConn) enqueue(label, msg string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if label == "ctrl" {
+		n.ctrlIn = append(n.ctrlIn, msg)
+	} else {
+		n.gameIn = append(n.gameIn, msg)
+	}
 }
