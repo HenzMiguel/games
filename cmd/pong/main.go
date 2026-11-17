@@ -1,5 +1,5 @@
 // Command pong runs Pong on the desktop, or in the browser when built with
-// GOOS=js GOARCH=wasm. Mobile builds use the mobile package instead.
+// GOOS=js GOARCH=wasm.
 package main
 
 import (
@@ -7,15 +7,15 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
-	pong "github.com/henzmiguel/games"
+	"github.com/henzmiguel/games/internal/game"
 )
 
 func main() {
-	ebiten.SetWindowSize(pong.WindowWidth, pong.WindowHeight)
+	ebiten.SetWindowSize(game.WindowWidth, game.WindowHeight)
 	ebiten.SetWindowTitle("Pong")
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 
-	if err := ebiten.RunGame(pong.New()); err != nil {
+	if err := ebiten.RunGame(game.New()); err != nil {
 		log.Fatal(err)
 	}
 }

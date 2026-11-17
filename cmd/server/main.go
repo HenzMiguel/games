@@ -2,7 +2,9 @@
 // relay: each browser client opens a Pion data channel to the server, and the
 // server pairs two clients in a room and forwards messages between them.
 //
-// Run from the repository root: go run ./server
+// Run from the repository root, which is where the static client lives:
+//
+//	go run ./cmd/server
 package main
 
 import (
@@ -373,10 +375,6 @@ func main() {
 	// Make sure .wasm files are served with the correct MIME type,
 	// required for WebAssembly.instantiateStreaming.
 	if err := mime.AddExtensionType(".wasm", "application/wasm"); err != nil {
-		log.Fatal(err)
-	}
-	// Required for the PWA manifest to be accepted by browsers.
-	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {
 		log.Fatal(err)
 	}
 

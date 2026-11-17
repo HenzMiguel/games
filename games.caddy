@@ -1,4 +1,0 @@
-http://games.henzmiguel.dev:8080 {
-    bind 127.0.0.1
-    reverse_proxy 127.0.0.1:8084
-}

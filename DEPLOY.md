@@ -1,31 +1,33 @@
 # Deploy on henzserver
 
-Pong runs on `henzserver` at <https://games.henzmiguel.dev>, following the same
-shape as the other apps: a Docker Compose stack in `/opt/<app>`, a Caddy site
-file in `/etc/caddy/apps/`, and the Cloudflare Tunnel in front of Caddy.
+Pong runs on `henzserver` at <https://games.henzmiguel.dev>: a Docker Compose
+stack in `/opt/games` built from this repository's `Dockerfile`, with the
+Cloudflare Tunnel pointing straight at the relay. There is no reverse proxy in
+front of it; the container listens on `8080` itself.
 
 ```text
-browser ──https──> Cloudflare ──tunnel──> Caddy 127.0.0.1:8080 ──> relay 127.0.0.1:8084
-                                                                   ├─ serves web/ (wasm client)
-                                                                   └─ POST /api/offer (pairing)
-browser ──udp 40000-40499──────────────> relay (WebRTC: ICE/DTLS/SCTP)
+browser ──https──> Cloudflare ──tunnel──> relay 127.0.0.1:8080
+                                          ├─ serves web/ (wasm client)
+                                          └─ POST /api/offer (pairing)
+browser ──udp 40000-40499────────────> relay (WebRTC: ICE/DTLS/SCTP)
 ```
 
-Two details differ from the other applications, both caused by the relay
-terminating WebRTC itself:
+Two details shape the container, both caused by the relay terminating WebRTC
+itself:
 
 - **`network_mode: host`.** Pion advertises the host's own interfaces as ICE
   candidates. Published ports on a bridge network would advertise unreachable
   `172.x` addresses, and the media path is UDP, which Docker's proxy does not
   forward well. With host networking the container's UDP sockets are the
   host's.
-- **Fixed ICE UDP range (`iceUDPPortMin`/`iceUDPPortMax` in `server/main.go`,
+- **Fixed ICE UDP range (`iceUDPPortMin`/`iceUDPPortMax` in `cmd/server/main.go`,
   currently 40000-40499).** Random ephemeral ports cannot be allowlisted in
   ufw. Change the constants and the firewall rule together.
 
-Because `network_mode: host` shares the host's port space, the relay cannot
-listen on `:8080` (Caddy owns it). `PONG_ADDR` moves HTTP to `127.0.0.1:8084`,
-which is only reachable through Caddy.
+With host networking the relay owns `:8080` on the host, so nothing else may
+listen there. `PONG_ADDR` selects the listen address: the Compose file uses
+`:8080`; set `PONG_ADDR=127.0.0.1:8080` to keep it off the LAN and reachable
+only through the tunnel.
 
 The Cloudflare Tunnel only carries HTTPS and the signaling POST. WebRTC media
 goes from the browser straight to the server over UDP, using the public
@@ -37,9 +39,8 @@ symmetric NAT; TURN would be the next step there.
 
 ## Installation
 
-The image serves the whole PWA from `/app/web` (`index.html`,
-`manifest.webmanifest`, `sw.js`, the icons, and the wasm client it builds), so
-nothing extra has to be installed on the host.
+The image builds the wasm client and serves it from `/app/web`, so nothing
+extra has to be installed on the host.
 
 Run these commands on the server as root (`sudo -i`). Copy this repository to
 `/opt/games/src` first (the server has no copy of it):
@@ -47,61 +48,41 @@ Run these commands on the server as root (`sudo -i`). Copy this repository to
 ```bash
 mkdir -p /opt/games
 cd /opt/games
-# Built on the host: the image is tagged locally, not pulled from a registry.
-docker build -t games:20261116 /opt/games/src
-cp /opt/games/src/compose.prod.yaml /opt/games/compose.yaml
+docker compose -f src/compose.prod.yaml up -d --build
 ```
 
-Set `image:` in `/opt/games/compose.yaml` to the local tag `games:20261116`
-(a locally built image is never pulled, so `docker compose pull` must be
-skipped). Then:
+Point the Cloudflare Tunnel for `games.henzmiguel.dev` at
+`http://127.0.0.1:8080`. HTTPS is terminated at Cloudflare.
+
+Open the WebRTC UDP range so players' browsers can reach the relay. Not
+restricted to the LAN: the reflexive candidate is the router's public address,
+and the mapping only exists while the relay keeps sending from those ports.
 
 ```bash
-cd /opt/games
-docker compose config --quiet
-docker compose up -d
-
-# Publish the site through Caddy.
-cp /opt/games/src/games.caddy /etc/caddy/apps/games.caddy
-caddy validate --config /etc/caddy/Caddyfile
-systemctl reload caddy
-
-# Let players' browsers reach the relay's UDP ports. Not restricted to the LAN:
-# the reflexive candidate is the router's public address, and the mapping only
-# exists while the relay keeps sending from those ports.
 ufw allow 40000:40499/udp
 ```
 
-In the Cloudflare Tunnel, `games.henzmiguel.dev` points to
-`http://127.0.0.1:8080`. HTTPS is terminated at Cloudflare.
-
 ## Updating
 
-Rebuild with a new tag and recreate only this service:
+Rebuild and recreate the service after pulling the new source:
 
 ```bash
-docker build -t games:20261117 /opt/games/src
-cd /opt/games
-sed -i 's|image: games:.*|image: games:20261117|' compose.yaml
-docker compose up -d games
+cd /opt/games/src
+git pull
+docker compose -f compose.prod.yaml up -d --build
 ```
 
-Keep the previous tag around until the new container answers
-(`curl -sf -o /dev/null http://127.0.0.1:8084/`); `docker image rm` it after
-that.
-
-Pushing to `main` also builds `ghcr.io/henzmiguel/games:latest` through the
-workflow in `.github/workflows/docker.yml`. Switching the deployed stack to
-that image means replacing `compose.yaml` with `compose.prod.yaml`.
+The image is tagged `games:local` (see `compose.prod.yaml`), so the previous
+one stays available for a rollback until it is removed with `docker image rm`.
 
 ## Verification
 
 From the server:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8084/           # 200
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/           # 200
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -d '{}' \
-     http://127.0.0.1:8084/api/offer                                      # 400
+     http://127.0.0.1:8080/api/offer                                      # 400
 curl -sI https://games.henzmiguel.dev/pong.wasm | grep -i content-type     # application/wasm
 docker logs --tail 20 games
 ```
@@ -111,12 +92,12 @@ the same match within a second or two. If the two clients stay on
 "Searching for opponent…", signaling is broken; if the room pairs but the
 match never starts, the UDP range is not reaching the relay.
 
-That manual check is automated. The relay only listens on loopback, so tunnel
-the port first and point the tests at it:
+That manual check is automated. If the relay binds loopback only, tunnel the
+port first, then point the tests at it:
 
 ```bash
-ssh -N -L 8084:127.0.0.1:8084 henz@henzserver &
-PONG_TEST_RELAY=http://127.0.0.1:8084 go test -run 'Connect|QuickMatch' .
+ssh -N -L 8080:127.0.0.1:8080 henz@henzserver &
+PONG_TEST_RELAY=http://127.0.0.1:8080 go test -run 'Connect|QuickMatch' .
 ```
 
 This exercises the deployed container, the pairing endpoint and the UDP range
@@ -129,7 +110,7 @@ which has no Go toolchain of its own):
 ```bash
 docker run --rm --network host -e PONG_TEST_STUN=1 -e GOCACHE=/tmp/gocache \
   -e GOPATH=/tmp/gopath -v /opt/games/src:/src -w /src \
-  golang:1.27.1-alpine go test -v -run TestGathersPublicCandidate ./server
+  golang:1.27.1-alpine go test -v -run TestGathersPublicCandidate ./cmd/server
 ```
 
 A pass prints a `typ srflx` candidate with the router's public address. The port
@@ -145,7 +126,7 @@ quickmatch ABCD: guest connected (2/2 peers)
 
 ## Local parity
 
-`docker build -t games:dev . && docker run --rm --network host \
--e PONG_ADDR=127.0.0.1:8084 games:dev` reproduces the deployment, including the
-UDP behaviour. `go run ./server` (no Docker) still listens on `:8080` and is
-what `go test ./...` uses.
+`docker compose -f compose.prod.yaml up --build` runs exactly what the
+deployment runs, including host networking and the UDP behaviour. `go run
+./cmd/server` (no Docker) listens on `:8080` too and is what `go test ./...`
+uses.

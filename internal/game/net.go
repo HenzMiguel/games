@@ -1,4 +1,4 @@
-package pong
+package game
 
 // Client side of the relayed WebRTC connection. The relay server
 // (see server/) terminates one peer connection per client and forwards
@@ -34,7 +34,7 @@ const (
 	gatherTimeout = 10 * time.Second
 )
 
-// Mirrored from the relay server (server/main.go).
+// Mirrored from the relay server (cmd/server/main.go).
 type offerRequest struct {
 	SDP    string `json:"sdp"`
 	Room   string `json:"room"`

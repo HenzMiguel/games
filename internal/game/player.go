@@ -1,4 +1,4 @@
-package pong
+package game
 
 import "github.com/hajimehoshi/ebiten/v2"
 
@@ -23,24 +23,6 @@ func speedBonus(p *Player, pressing ebiten.Key, bonus float64) {
 
 func InitPlayer(image *ebiten.Image, up, down ebiten.Key, x float64) *Player {
 	return &Player{image: image, x: x, up: up, down: down}
-}
-
-// clampPaddleY centers a paddle of the given height on y and keeps it on
-// screen.
-func clampPaddleY(y, height float64) float64 {
-	return max(0, min(y-height/2, float64(screenHeight)-height))
-}
-
-// track centers the paddle on y, keeping it on screen. It is how the touch UI
-// positions a paddle: the finger is the paddle's center.
-func (p *Player) track(y float64) {
-	if p.remote {
-		return
-	}
-	height := float64(p.image.Bounds().Dy())
-	p.y = clampPaddleY(y, height)
-	p.dy = 1
-	p.lastKey = ""
 }
 
 func (p *Player) Move() {

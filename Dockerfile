@@ -14,7 +14,7 @@ COPY . .
 # always matches the relay; wasm_exec.js comes from the same toolchain.
 RUN CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o web/pong.wasm ./cmd/pong && \
     cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/wasm_exec.js && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/pong-relay ./server
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/pong-relay ./cmd/server
 
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates && \

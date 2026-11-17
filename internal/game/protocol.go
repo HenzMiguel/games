@@ -1,4 +1,4 @@
-package pong
+package game
 
 import "encoding/json"
 

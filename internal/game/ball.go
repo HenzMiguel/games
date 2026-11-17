@@ -1,4 +1,4 @@
-package pong
+package game
 
 import (
 	"math/rand/v2"
@@ -24,6 +24,7 @@ func (b *Ball) Reset(screenHeight, screenWidth int) {
 	b.x, b.y, b.dx, b.dy = x, y, 5+rand.Float64()*2, 5+rand.Float64()*2
 }
 
+// Checks if the ball made a point. If it made for the left player, then it'll return -1 else +1
 func (b *Ball) CheckPosition(screenHeight, screenWidth int) int {
 	x, y := b.x+b.dx, b.y+b.dy
 	radius := b.image.Bounds().Dx() / 2

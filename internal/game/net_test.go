@@ -1,4 +1,4 @@
-package pong
+package game
 
 // End-to-end test of the client netcode against the real relay server,
 // started as a subprocess on localhost:8080.
@@ -76,6 +76,11 @@ func TestConnectEndToEnd(t *testing.T) {
 	waitFor(t, host, (*netConn).recv, msgPeerLeft, "peer_left")
 }
 
+// repoRoot is the module root, two directories above this package. The relay
+// is built from and runs in it, because it serves ./web relative to its
+// working directory.
+const repoRoot = "../.."
+
 // startRelay launches the real relay server on localhost:8080 for the
 // duration of the test.
 func startRelay(t *testing.T) {
@@ -84,7 +89,7 @@ func startRelay(t *testing.T) {
 	// PONG_TEST_RELAY runs the tests against an already running relay, e.g.
 	// a deployment reached through an SSH tunnel:
 	//
-	//	PONG_TEST_RELAY=http://127.0.0.1:8084 go test -run QuickMatch .
+	//	PONG_TEST_RELAY=http://127.0.0.1:8080 go test -run QuickMatch ./internal/game
 	if v := os.Getenv("PONG_TEST_RELAY"); v != "" {
 		t.Setenv("PONG_RELAY", v)
 		return
@@ -100,12 +105,15 @@ func startRelay(t *testing.T) {
 	// server as a child process, so killing it would leave an orphan
 	// holding port 8080 and break later runs.
 	bin := filepath.Join(t.TempDir(), "relay")
-	if out, err := exec.Command("go", "build", "-o", bin, "./server").CombinedOutput(); err != nil {
+	build := exec.Command("go", "build", "-o", bin, "./cmd/server")
+	build.Dir = repoRoot
+	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build relay: %v\n%s", err, out)
 	}
 
 	srv := exec.Command(bin)
-	srv.Dir = "."
+	// The relay serves ./web relative to its working directory.
+	srv.Dir = repoRoot
 	if err := srv.Start(); err != nil {
 		t.Fatalf("start relay: %v", err)
 	}
