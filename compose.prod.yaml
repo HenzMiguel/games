@@ -2,7 +2,9 @@
 # start the relay, which serves web/ and pairs players.
 services:
   games:
-    build: ./games
+    build:
+      context: .
+      dockerfile: games/Dockerfile
     image: games:local
     restart: unless-stopped
     cpus: 1.0

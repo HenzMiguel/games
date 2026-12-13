@@ -1,0 +1,8 @@
+.git
+.gitignore
+.vscode
+bots/.venv
+**/__pycache__
+*.zip
+README.md
+DEPLOY.md
