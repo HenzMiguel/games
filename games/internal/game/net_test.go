@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/henzmiguel/games/games/internal/signaling"
 )
 
 // waitFor polls recv until a message of the wanted type arrives.
@@ -32,7 +34,7 @@ func TestConnectEndToEnd(t *testing.T) {
 	startRelay(t)
 
 	// Host creates a room.
-	host, role, room, err := connect("", true, false)
+	host, role, room, err := connect(signaling.OfferRequest{Room: "", Create: true, Quick: false})
 	if err != nil {
 		t.Fatalf("host connect: %v", err)
 	}
@@ -45,7 +47,7 @@ func TestConnectEndToEnd(t *testing.T) {
 	}
 
 	// Guest joins.
-	guest, role, _, err := connect(room, false, false)
+	guest, role, _, err := connect(signaling.OfferRequest{Room: room, Create: false, Quick: false})
 	if err != nil {
 		t.Fatalf("guest connect: %v", err)
 	}
@@ -137,7 +139,7 @@ func TestQuickMatchEndToEnd(t *testing.T) {
 	startRelay(t)
 
 	// First client waits for an opponent and becomes the host.
-	host, role, room, err := connect("", false, true)
+	host, role, room, err := connect(signaling.OfferRequest{Room: "", Create: false, Quick: true})
 	if err != nil {
 		t.Fatalf("first quickmatch connect: %v", err)
 	}
@@ -147,7 +149,7 @@ func TestQuickMatchEndToEnd(t *testing.T) {
 	}
 
 	// Second client is paired with it as the guest.
-	guest, role, guestRoom, err := connect("", false, true)
+	guest, role, guestRoom, err := connect(signaling.OfferRequest{Room: "", Create: false, Quick: true})
 	if err != nil {
 		t.Fatalf("second quickmatch connect: %v", err)
 	}

@@ -7,7 +7,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
-	"github.com/henzmiguel/games/internal/game"
+	"github.com/henzmiguel/games/games/internal/game"
 )
 
 func main() {

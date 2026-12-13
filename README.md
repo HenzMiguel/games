@@ -75,8 +75,8 @@ PONG_TEST_RELAY=http://127.0.0.1:8080 go test -run 'Connect|QuickMatch' ./intern
 
 The relay terminates WebRTC itself, so media flows over UDP directly between
 each browser and the server, not through the Cloudflare Tunnel. Both sides use
-public STUN servers (`PONG_STUN` overrides the list in `net.go` and
-`cmd/server/main.go`) to learn their public address, which is what lets a player on
+public STUN servers (`PONG_STUN` overrides the shared list in
+`games/internal/signaling`) to learn their public address, which lets a player on
 another network connect: each side sends to the other's reflexive candidate and
 the routers' mappings keep the path open.
 

@@ -3,7 +3,6 @@ module github.com/henzmiguel/games
 go 1.27.0
 
 require (
-	github.com/hajimehoshi/ebiten v1.12.13
 	github.com/hajimehoshi/ebiten/v2 v2.10.6
 	github.com/pion/ice/v4 v4.4.8
 	github.com/pion/webrtc/v4 v4.2.26

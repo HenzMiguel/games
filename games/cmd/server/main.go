@@ -19,12 +19,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/henzmiguel/games/games/internal/signaling"
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
 )
 
 const (
 	maxPeersPerRoom = 2
+	trainingRoomKey = "training"
 	roomCodeLength  = 4
 	// alphabet without ambiguous characters (no 0/O, 1/I)
 	roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -38,9 +40,10 @@ const (
 )
 
 type peer struct {
-	pc   *webrtc.PeerConnection
-	dcs  map[string]*webrtc.DataChannel // by label: "ctrl", "game"
-	role string                         // "host" or "guest"
+	pc               *webrtc.PeerConnection
+	dcs              map[string]*webrtc.DataChannel // by label: "ctrl", "game"
+	role             string                         // "host" or "guest"
+	waitingForPlayer bool                           // the training bot has requested a match
 }
 
 // channel returns the peer's data channel with the given label.
@@ -54,39 +57,8 @@ type room struct {
 	// quick marks rooms created by quickmatch: they are not addressable
 	// by code, they only exist to pair two clients that both asked for
 	// an opponent.
-	quick bool
-}
-
-// defaultSTUN is mirrored from the client (net.go). The relay needs it too:
-// without a reflexive candidate it can only advertise its LAN addresses, so a
-// player outside the LAN has nothing to hole-punch to. PONG_STUN (comma
-// separated URLs) replaces the list.
-var defaultSTUN = []string{
-	"stun:stun.l.google.com:19302",
-	"stun:stun1.l.google.com:19302",
-}
-
-// stunURLs returns the configured STUN servers.
-func stunURLs() []string {
-	if v := strings.TrimSpace(os.Getenv("PONG_STUN")); v != "" {
-		var urls []string
-		for _, u := range strings.Split(v, ",") {
-			if u = strings.TrimSpace(u); u != "" {
-				urls = append(urls, u)
-			}
-		}
-		if len(urls) > 0 {
-			return urls
-		}
-	}
-	return defaultSTUN
-}
-
-// iceConfiguration is the peer connection settings for every relayed peer.
-func iceConfiguration() webrtc.Configuration {
-	return webrtc.Configuration{
-		ICEServers: []webrtc.ICEServer{{URLs: stunURLs()}},
-	}
+	quick    bool
+	training bool
 }
 
 type relayServer struct {
@@ -108,20 +80,6 @@ func newRelayServer() *relayServer {
 	}
 }
 
-type offerRequest struct {
-	SDP    string `json:"sdp"`
-	Room   string `json:"room"`
-	Create bool   `json:"create"`
-	Quick  bool   `json:"quick"`
-}
-
-type offerResponse struct {
-	SDP   string `json:"sdp,omitempty"`
-	Role  string `json:"role,omitempty"`
-	Room  string `json:"room,omitempty"`
-	Error string `json:"error,omitempty"`
-}
-
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -129,13 +87,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
-	var req offerRequest
+	var req signaling.OfferRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, offerResponse{Error: "invalid request body"})
+		writeJSON(w, http.StatusBadRequest, signaling.OfferResponse{Error: "invalid request body"})
 		return
 	}
 	if req.SDP == "" {
-		writeJSON(w, http.StatusBadRequest, offerResponse{Error: "missing sdp"})
+		writeJSON(w, http.StatusBadRequest, signaling.OfferResponse{Error: "missing sdp"})
+		return
+	}
+	if req.Training != "" && req.Training != "player" && req.Training != "bot" {
+		writeJSON(w, http.StatusBadRequest, signaling.OfferResponse{Error: "invalid training role"})
 		return
 	}
 
@@ -143,6 +105,26 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 	var rm *room
 	role := "host"
 	switch {
+	case req.Training != "":
+		if req.Training == "bot" {
+			role = "guest"
+		}
+		rm = s.rooms[trainingRoomKey]
+		if rm == nil {
+			rm = &room{code: trainingRoomKey, training: true}
+			s.rooms[rm.code] = rm
+		}
+		for _, peer := range rm.peers {
+			if peer.role == role {
+				s.mu.Unlock()
+				message := "Training bot is busy"
+				if role == "guest" {
+					message = "Training bot is already connected"
+				}
+				writeJSON(w, http.StatusConflict, signaling.OfferResponse{Error: message})
+				return
+			}
+		}
 	case req.Quick:
 		// Quickmatch: pair with a client already waiting for an
 		// opponent, otherwise wait for one. The first client becomes
@@ -167,14 +149,14 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 		code := strings.ToUpper(strings.TrimSpace(req.Room))
 		rm = s.rooms[code]
 		// Quickmatch rooms are transient and not addressable by code.
-		if rm == nil || rm.quick {
+		if rm == nil || rm.quick || rm.training {
 			s.mu.Unlock()
-			writeJSON(w, http.StatusNotFound, offerResponse{Error: "room not found"})
+			writeJSON(w, http.StatusNotFound, signaling.OfferResponse{Error: "room not found"})
 			return
 		}
 		if len(rm.peers) >= maxPeersPerRoom {
 			s.mu.Unlock()
-			writeJSON(w, http.StatusConflict, offerResponse{Error: "room is full"})
+			writeJSON(w, http.StatusConflict, signaling.OfferResponse{Error: "room is full"})
 			return
 		}
 	}
@@ -182,17 +164,30 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 	rm.peers = append(rm.peers, p)
 	s.mu.Unlock()
 
-	pc, err := s.api.NewPeerConnection(iceConfiguration())
+	pc, err := s.api.NewPeerConnection(signaling.ICEConfiguration())
 	if err != nil {
 		s.teardown(rm, p)
-		writeJSON(w, http.StatusInternalServerError, offerResponse{Error: err.Error()})
+		writeJSON(w, http.StatusInternalServerError, signaling.OfferResponse{Error: err.Error()})
+		return
+	}
+	s.mu.Lock()
+	if s.rooms[rm.code] != rm {
+		s.mu.Unlock()
+		_ = pc.Close()
+		writeJSON(w, http.StatusGone, signaling.OfferResponse{Error: "opponent left"})
 		return
 	}
 	p.pc = pc
+	s.mu.Unlock()
 
 	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
 		label := dc.Label()
 		s.mu.Lock()
+		if s.rooms[rm.code] != rm {
+			s.mu.Unlock()
+			_ = dc.Close()
+			return
+		}
 		p.dcs[label] = dc
 		s.mu.Unlock()
 
@@ -201,8 +196,15 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 		})
 		if label == "ctrl" {
 			dc.OnOpen(func() {
-				s.notifyPeerJoined(rm, p)
+				if rm.training {
+					s.notifyTrainingReady(rm)
+				} else {
+					s.notifyPeerJoined(rm, p)
+				}
 			})
+			if rm.training {
+				dc.OnClose(func() { s.teardown(rm, p) })
+			}
 		}
 	})
 
@@ -221,19 +223,19 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		s.teardown(rm, p)
-		writeJSON(w, http.StatusBadRequest, offerResponse{Error: "bad offer: " + err.Error()})
+		writeJSON(w, http.StatusBadRequest, signaling.OfferResponse{Error: "bad offer: " + err.Error()})
 		return
 	}
 
 	answer, err := pc.CreateAnswer(nil)
 	if err != nil {
 		s.teardown(rm, p)
-		writeJSON(w, http.StatusInternalServerError, offerResponse{Error: err.Error()})
+		writeJSON(w, http.StatusInternalServerError, signaling.OfferResponse{Error: err.Error()})
 		return
 	}
 	if err := pc.SetLocalDescription(answer); err != nil {
 		s.teardown(rm, p)
-		writeJSON(w, http.StatusInternalServerError, offerResponse{Error: err.Error()})
+		writeJSON(w, http.StatusInternalServerError, signaling.OfferResponse{Error: err.Error()})
 		return
 	}
 
@@ -251,14 +253,18 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	kind := "room"
+	roomCode := rm.code
 	if rm.quick {
 		kind = "quickmatch"
+	} else if rm.training {
+		kind = "training"
+		roomCode = ""
 	}
-	log.Printf("%s %s: %s connected (%d/%d peers)", kind, rm.code, role, len(rm.peers), maxPeersPerRoom)
-	writeJSON(w, http.StatusOK, offerResponse{
+	log.Printf("%s %s: %s connected", kind, rm.code, role)
+	writeJSON(w, http.StatusOK, signaling.OfferResponse{
 		SDP:  pc.LocalDescription().SDP,
 		Role: role,
-		Room: rm.code,
+		Room: roomCode,
 	})
 }
 
@@ -267,18 +273,25 @@ func (s *relayServer) handleOffer(w http.ResponseWriter, r *http.Request) {
 // unreliable/unordered end to end.
 func (s *relayServer) relay(rm *room, from *peer, label string, msg webrtc.DataChannelMessage) {
 	s.mu.Lock()
-	var to *peer
+	if s.rooms[rm.code] != rm {
+		s.mu.Unlock()
+		return
+	}
+	if rm.training && from.role == "guest" && label == "ctrl" && msg.IsString &&
+		string(msg.Data) == `{"type":"training_wait"}` {
+		from.waitingForPlayer = true
+		s.mu.Unlock()
+		s.notifyTrainingReady(rm)
+		return
+	}
+	var dc *webrtc.DataChannel
 	for _, p := range rm.peers {
 		if p != from {
-			to = p
+			dc = p.channel(label)
 		}
 	}
 	s.mu.Unlock()
 
-	if to == nil {
-		return
-	}
-	dc := to.channel(label)
 	if dc == nil || dc.ReadyState() != webrtc.DataChannelStateOpen {
 		return
 	}
@@ -286,6 +299,26 @@ func (s *relayServer) relay(rm *room, from *peer, label string, msg webrtc.DataC
 		_ = dc.SendText(string(msg.Data))
 	} else {
 		_ = dc.Send(msg.Data)
+	}
+}
+
+// notifyTrainingReady pairs the waiting bot with a player whose control
+// channel is open, so the bot's first reset can reach the browser.
+func (s *relayServer) notifyTrainingReady(rm *room) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rooms[rm.code] != rm || len(rm.peers) != maxPeersPerRoom {
+		return
+	}
+	for _, peer := range rm.peers {
+		if dc := peer.channel("ctrl"); dc == nil || dc.ReadyState() != webrtc.DataChannelStateOpen {
+			return
+		}
+	}
+	for _, peer := range rm.peers {
+		if peer.waitingForPlayer && peer.channel("ctrl").SendText(`{"type":"training_ready"}`) == nil {
+			peer.waitingForPlayer = false
+		}
 	}
 }
 
@@ -389,7 +422,7 @@ func main() {
 		log.Printf("On your local network: http://%s", net.JoinHostPort(ip, port))
 	}
 	log.Printf("WebRTC ICE UDP ports: %d-%d (must be reachable by players)", iceUDPPortMin, iceUDPPortMax)
-	log.Printf("STUN servers: %s", strings.Join(stunURLs(), ", "))
+	log.Printf("STUN servers: %s", strings.Join(signaling.STUNURLs(), ", "))
 	log.Fatal(http.ListenAndServe(addr, newRelayServer().handler()))
 }
 

@@ -1,0 +1,4 @@
+aiortc>=1.14,<2
+gymnasium>=1,<2
+numpy>=1.21
+stable-baselines3>=2.5,<3

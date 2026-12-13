@@ -5,15 +5,13 @@ import "encoding/json"
 // Message types exchanged over the WebRTC data channel.
 const (
 	msgState      = "state"       // host -> guest: full game state
-	msgInput      = "input"       // guest -> host: paddle direction
+	msgInput      = "input"       // guest -> host: paddle position
 	msgStart      = "start"       // host -> guest: (re)start the match
 	msgEnd        = "end"         // host -> guest: match over
 	msgRematch    = "rematch"     // guest -> host: request rematch
 	msgPeerJoined = "peer_joined" // server -> host: opponent connected
 	msgPeerLeft   = "peer_left"   // server -> remaining peer
 )
-
-const winScore = 3
 
 // stateMsg carries host-authoritative data. The guest's own paddle (P2)
 // is intentionally excluded: each player is authoritative over their own

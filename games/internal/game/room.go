@@ -7,6 +7,8 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/henzmiguel/games/games/internal/pong"
+	"github.com/henzmiguel/games/games/internal/signaling"
 )
 
 // mode is the screen/state the room is currently showing.
@@ -30,17 +32,19 @@ type room struct {
 	net       *netConn
 	role      string // "host" (P1, authoritative) or "guest" (P2)
 	quick     bool   // waiting for a quickmatch opponent (no room code)
-	local2P   bool   // both paddles on this keyboard
+	bot       *botMatch
 	code      string
 	joinInput string
 	status    string
 	winner    int
 	ticks     int
 
+	connID uint64
 	connCh chan connResult
 }
 
 type connResult struct {
+	id   uint64
 	conn *netConn
 	role string
 	room string
@@ -50,7 +54,7 @@ type connResult struct {
 // The game is keyboard-driven, so each screen prints the keys that drive it.
 // Menu entries sit on the same row grid the menu always used.
 const (
-	menuRowY          = 200
+	menuRowY          = 172
 	menuRowPitch      = 60
 	menuRowTextOffset = 14 // centers a label vertically in its row
 	cancelRowY        = menuRowY + 3*menuRowPitch
@@ -64,28 +68,31 @@ var menuItems = []string{
 	"[J] Join a game",
 	"[K] Quick match",
 	"[L] Local 2 players",
+	"[B] Play training bot",
 }
 
 // resetMatch clears the score and recenters the paddles and the ball.
 func (r *room) resetMatch(g *Game) {
 	r.winner = 0
-	g.p1.score, g.p2.score = 0, 0
-	paddleH := float64(g.p1.image.Bounds().Dy())
-	g.p1.y = (screenHeight - paddleH) / 2
-	g.p2.y = (screenHeight - paddleH) / 2
-	g.ball.Reset(screenHeight, screenWidth)
+	g.match.Reset()
 }
 
-func (r *room) startConnect(code string, create, quick bool) {
+func (r *room) startConnect(code string, create, quick bool, bot *botMatch) {
+	r.bot = bot
 	r.mode = modeConnecting
 	r.status = "Connecting…"
-	r.local2P = false
 	r.quick = quick
 	r.role = ""
 	r.code = ""
+	r.connID++
+	id := r.connID
+	request := signaling.OfferRequest{Room: code, Create: create, Quick: quick}
+	if bot != nil {
+		request.Training = "player"
+	}
 	go func() {
-		conn, role, roomCode, err := connect(code, create, quick)
-		r.connCh <- connResult{conn, role, roomCode, err}
+		conn, role, roomCode, err := connect(request)
+		r.connCh <- connResult{id: id, conn: conn, role: role, room: roomCode, err: err}
 	}()
 }
 
@@ -94,9 +101,9 @@ func (r *room) leave(g *Game, msg string) {
 		r.net.close()
 		r.net = nil
 	}
-	r.local2P = false
 	r.quick = false
 	r.role = ""
+	r.bot = nil
 	r.resetMatch(g)
 	r.status = msg
 	r.mode = modeMenu
@@ -125,8 +132,10 @@ func (r *room) update(g *Game) {
 	// Asynchronous connect handshake finished?
 	select {
 	case res := <-r.connCh:
-		if res.err == nil && r.mode != modeConnecting {
-			res.conn.close() // user pressed Esc meanwhile
+		if res.id != r.connID || r.mode != modeConnecting {
+			if res.conn != nil {
+				res.conn.close()
+			}
 		} else if res.err != nil {
 			r.status = res.err.Error()
 			r.mode = modeMenu
@@ -162,17 +171,20 @@ func (r *room) update(g *Game) {
 	switch r.mode {
 	case modeMenu:
 		if inpututil.IsKeyJustPressed(ebiten.KeyH) {
-			r.startConnect("", true, false)
+			r.startConnect("", true, false, nil)
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyJ) {
 			r.joinInput = ""
 			r.mode = modeJoin
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyK) {
-			r.startConnect("", false, true)
+			r.startConnect("", false, true, nil)
 		}
 		if inpututil.IsKeyJustPressed(ebiten.KeyL) {
 			r.startLocal2P(g)
+		}
+		if inpututil.IsKeyJustPressed(ebiten.KeyB) {
+			r.startConnect("", false, false, &botMatch{session: pong.NewTrainingSession(&g.match)})
 		}
 
 	case modeJoin:
@@ -207,7 +219,9 @@ func (r *room) update(g *Game) {
 			r.leave(g, "Left the game")
 			return
 		}
-		g.updateMatch()
+		if r.bot == nil {
+			g.updateMatch()
+		}
 
 	case modeGameOver:
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
@@ -227,22 +241,27 @@ func (r *room) pumpNet(g *Game) {
 	if r.net == nil {
 		return
 	}
+	if r.bot != nil {
+		r.net.recvGame()
+		r.updateBot(g)
+		return
+	}
 	for _, raw := range r.net.recvGame() {
 		switch typeOf(raw) {
 		case msgState:
 			if r.role == "guest" && r.mode == modePlaying {
 				var s stateMsg
 				if json.Unmarshal([]byte(raw), &s) == nil {
-					g.ball.x, g.ball.y = s.BX, s.BY
-					g.p1.y = s.P1
-					g.p1.score, g.p2.score = s.S1, s.S2
+					g.match.Ball.X, g.match.Ball.Y = s.BX, s.BY
+					g.match.Left.Y = s.P1
+					g.match.Left.Score, g.match.Right.Score = s.S1, s.S2
 				}
 			}
 		case msgInput:
 			if r.role == "host" {
 				var in inputMsg
 				if json.Unmarshal([]byte(raw), &in) == nil {
-					g.p2.y = in.Y
+					g.match.Right.Y = in.Y
 				}
 			}
 		}
@@ -291,7 +310,7 @@ func (r *room) draw(g *Game, screen *ebiten.Image) {
 		for i, item := range menuItems {
 			g.drawCentered(screen, item, float64(menuRowY+i*menuRowPitch+menuRowTextOffset), g.menuFace)
 		}
-		g.drawCentered(screen, fmt.Sprintf("First to %d wins", winScore), 500, g.menuFace)
+		g.drawCentered(screen, fmt.Sprintf("First to %d wins", pong.WinScore), 500, g.menuFace)
 		g.drawStatus(screen)
 
 	case modeJoin:
@@ -308,7 +327,9 @@ func (r *room) draw(g *Game, screen *ebiten.Image) {
 		g.drawCentered(screen, cancelHint, cancelRowY, g.menuFace)
 
 	case modeHostWait:
-		if r.quick {
+		if r.bot != nil {
+			g.drawCentered(screen, "Waiting for training bot…", 270, g.menuFace)
+		} else if r.quick {
 			g.drawCentered(screen, "Quick match", 200, g.menuFace)
 			g.drawCentered(screen, "Searching for opponent…", 270, g.menuFace)
 		} else {
@@ -322,7 +343,7 @@ func (r *room) draw(g *Game, screen *ebiten.Image) {
 
 // startLocal2P starts a shared-keyboard match: P1 on A/D, P2 on the arrows.
 func (r *room) startLocal2P(g *Game) {
-	r.local2P = true
+	r.bot = nil
 	r.role = "host"
 	g.p1.up, g.p1.down = ebiten.KeyA, ebiten.KeyD
 	g.p2.up, g.p2.down = ebiten.KeyArrowLeft, ebiten.KeyArrowRight
@@ -348,7 +369,7 @@ func (r *room) backspaceJoin() {
 // confirmJoin connects if the code is complete.
 func (r *room) confirmJoin(g *Game) {
 	if len(r.joinInput) == 4 {
-		r.startConnect(r.joinInput, false, false)
+		r.startConnect(r.joinInput, false, false, nil)
 	}
 }
 
@@ -356,7 +377,9 @@ func (r *room) confirmJoin(g *Game) {
 // the host.
 func (r *room) requestRematch(g *Game) {
 	switch {
-	case r.local2P, r.role == "host":
+	case r.bot != nil:
+		r.rematchBot()
+	case r.role == "host":
 		r.resetMatch(g)
 		r.mode = modePlaying
 		if r.net != nil {

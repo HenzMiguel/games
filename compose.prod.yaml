@@ -2,10 +2,11 @@
 # start the relay, which serves web/ and pairs players.
 services:
   games:
-    build: .
+    build: ./games
     image: games:local
-    container_name: games
     restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 512m
 
     # The relay terminates WebRTC itself (ICE/DTLS/SCTP), so it has to bind
     # the host's UDP ports and advertise the host's addresses. Behind the
@@ -13,7 +14,15 @@ services:
     network_mode: host
 
     environment:
-      PONG_ADDR: ":8080"
+      # Caddy owns 127.0.0.1:8080 and proxies games.henzmiguel.dev here.
+      PONG_ADDR: "127.0.0.1:8084"
+
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8084/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
     logging:
       driver: local

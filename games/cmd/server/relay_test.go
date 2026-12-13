@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/henzmiguel/games/games/internal/signaling"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -30,7 +31,7 @@ func collect(dc *webrtc.DataChannel, ch chan string) {
 }
 
 // signal performs the HTTP part of the handshake and returns the response.
-func signal(t *testing.T, url, roomCode string, create, quick bool, pc *webrtc.PeerConnection) (int, offerResponse) {
+func signal(t *testing.T, url, roomCode string, create, quick bool, pc *webrtc.PeerConnection) (int, signaling.OfferResponse) {
 	t.Helper()
 
 	offer, err := pc.CreateOffer(nil)
@@ -42,7 +43,7 @@ func signal(t *testing.T, url, roomCode string, create, quick bool, pc *webrtc.P
 	}
 	<-webrtc.GatheringCompletePromise(pc)
 
-	body, _ := json.Marshal(offerRequest{
+	body, _ := json.Marshal(signaling.OfferRequest{
 		SDP:    pc.LocalDescription().SDP,
 		Room:   roomCode,
 		Create: create,
@@ -54,7 +55,7 @@ func signal(t *testing.T, url, roomCode string, create, quick bool, pc *webrtc.P
 	}
 	defer resp.Body.Close()
 
-	var or offerResponse
+	var or signaling.OfferResponse
 	if err := json.NewDecoder(resp.Body).Decode(&or); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
@@ -81,7 +82,7 @@ func newTestPC(t *testing.T) *webrtc.PeerConnection {
 }
 
 // dial creates a two-channel client connected to the relay at url.
-func dial(t *testing.T, url, roomCode string, create, quick bool) (*testClient, offerResponse) {
+func dial(t *testing.T, url, roomCode string, create, quick bool) (*testClient, signaling.OfferResponse) {
 	t.Helper()
 
 	c := &testClient{
@@ -265,7 +266,7 @@ func TestGathersPublicCandidate(t *testing.T) {
 		t.Skip("set PONG_TEST_STUN=1 to check outbound STUN reachability")
 	}
 
-	pc, err := newRelayServer().api.NewPeerConnection(iceConfiguration())
+	pc, err := newRelayServer().api.NewPeerConnection(signaling.ICEConfiguration())
 	if err != nil {
 		t.Fatalf("NewPeerConnection: %v", err)
 	}

@@ -1,0 +1,899 @@
+{
+  "transitions_per_trial": 500000,
+  "training_seed": 42,
+  "workers": 6,
+  "validation_seeds": [
+    210,
+    211,
+    212,
+    213,
+    214,
+    215,
+    216,
+    217
+  ],
+  "test_seeds": [
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111
+  ],
+  "objective": "100 * wins + points_for - points_against + 0.001 * returns",
+  "best_trial": 29,
+  "test": {
+    "wins": 0,
+    "losses": 0,
+    "draws": 12,
+    "points_for": 0,
+    "points_against": 0,
+    "returns": 222
+  },
+  "trials": [
+    {
+      "number": 0,
+      "parameters": {
+        "learning_rate": 0.0001,
+        "gamma": 0.99,
+        "exploration_fraction": 0.4
+      },
+      "score": -23.952,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 48
+      }
+    },
+    {
+      "number": 1,
+      "parameters": {
+        "learning_rate": 0.00011155792840695785,
+        "gamma": 0.9975707148858876,
+        "exploration_fraction": 0.5525966679962727
+      },
+      "score": -23.939,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 61
+      }
+    },
+    {
+      "number": 2,
+      "parameters": {
+        "learning_rate": 0.00024479668704186603,
+        "gamma": 0.9745245405728307,
+        "exploration_fraction": 0.23579698618491143
+      },
+      "score": -21.941,
+      "validation": {
+        "wins": 0,
+        "losses": 7,
+        "draws": 1,
+        "points_for": 0,
+        "points_against": 22,
+        "returns": 59
+      }
+    },
+    {
+      "number": 3,
+      "parameters": {
+        "learning_rate": 3.6776936774303224e-05,
+        "gamma": 0.9951191082274731,
+        "exploration_fraction": 0.48061325645876485
+      },
+      "score": -23.922,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 78
+      }
+    },
+    {
+      "number": 4,
+      "parameters": {
+        "learning_rate": 0.0003592774284371348,
+        "gamma": 0.9705969503345783,
+        "exploration_fraction": 0.6834504186890968
+      },
+      "score": -20.936,
+      "validation": {
+        "wins": 0,
+        "losses": 7,
+        "draws": 1,
+        "points_for": 0,
+        "points_against": 21,
+        "returns": 64
+      }
+    },
+    {
+      "number": 5,
+      "parameters": {
+        "learning_rate": 0.0005556872843629609,
+        "gamma": 0.97615783420967,
+        "exploration_fraction": 0.25000373196390535
+      },
+      "score": -21.906,
+      "validation": {
+        "wins": 0,
+        "losses": 6,
+        "draws": 2,
+        "points_for": 0,
+        "points_against": 22,
+        "returns": 94
+      }
+    },
+    {
+      "number": 12,
+      "parameters": {
+        "learning_rate": 0.0002525447801381956,
+        "gamma": 0.9749451995869314,
+        "exploration_fraction": 0.18577837614190373
+      },
+      "score": -19.906,
+      "validation": {
+        "wins": 0,
+        "losses": 6,
+        "draws": 2,
+        "points_for": 0,
+        "points_against": 20,
+        "returns": 94
+      }
+    },
+    {
+      "number": 13,
+      "parameters": {
+        "learning_rate": 0.00013092089468101065,
+        "gamma": 0.9805339454119875,
+        "exploration_fraction": 0.25168217826879846
+      },
+      "score": -23.937,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 63
+      }
+    },
+    {
+      "number": 14,
+      "parameters": {
+        "learning_rate": 0.00018467283040422564,
+        "gamma": 0.9702495581082543,
+        "exploration_fraction": 0.6829149136957173
+      },
+      "score": -23.942,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 58
+      }
+    },
+    {
+      "number": 15,
+      "parameters": {
+        "learning_rate": 0.0004983422817631873,
+        "gamma": 0.991962047669651,
+        "exploration_fraction": 0.5193163660130031
+      },
+      "score": -12.87,
+      "validation": {
+        "wins": 0,
+        "losses": 2,
+        "draws": 6,
+        "points_for": 0,
+        "points_against": 13,
+        "returns": 130
+      }
+    },
+    {
+      "number": 16,
+      "parameters": {
+        "learning_rate": 3.328781453600645e-05,
+        "gamma": 0.9813552988694296,
+        "exploration_fraction": 0.3726367214481491
+      },
+      "score": -21.931,
+      "validation": {
+        "wins": 0,
+        "losses": 6,
+        "draws": 2,
+        "points_for": 0,
+        "points_against": 22,
+        "returns": 69
+      }
+    },
+    {
+      "number": 17,
+      "parameters": {
+        "learning_rate": 5.83319232862904e-05,
+        "gamma": 0.9922460636899995,
+        "exploration_fraction": 0.4891977299215494
+      },
+      "score": -23.967,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 33
+      }
+    },
+    {
+      "number": 18,
+      "parameters": {
+        "learning_rate": 0.0007721900242799235,
+        "gamma": 0.979428596988957,
+        "exploration_fraction": 0.2892348937923751
+      },
+      "score": -0.855,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 1,
+        "returns": 145
+      }
+    },
+    {
+      "number": 19,
+      "parameters": {
+        "learning_rate": 0.0009746565364687911,
+        "gamma": 0.986919281167342,
+        "exploration_fraction": 0.16062582916161733
+      },
+      "score": -3.856,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 4,
+        "returns": 144
+      }
+    },
+    {
+      "number": 20,
+      "parameters": {
+        "learning_rate": 6.897123921964741e-05,
+        "gamma": 0.9864290863311459,
+        "exploration_fraction": 0.5797766117224846
+      },
+      "score": -23.955,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 45
+      }
+    },
+    {
+      "number": 21,
+      "parameters": {
+        "learning_rate": 0.00027395271592925316,
+        "gamma": 0.9844969786139256,
+        "exploration_fraction": 0.37827871206725483
+      },
+      "score": -8.867,
+      "validation": {
+        "wins": 0,
+        "losses": 1,
+        "draws": 7,
+        "points_for": 0,
+        "points_against": 9,
+        "returns": 133
+      }
+    },
+    {
+      "number": 22,
+      "parameters": {
+        "learning_rate": 0.000377461082173893,
+        "gamma": 0.9703321146787977,
+        "exploration_fraction": 0.6230595037069013
+      },
+      "score": -3.8609999999999998,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 4,
+        "returns": 139
+      }
+    },
+    {
+      "number": 23,
+      "parameters": {
+        "learning_rate": 0.0005597735120108987,
+        "gamma": 0.9989944265797246,
+        "exploration_fraction": 0.160608056633807
+      },
+      "score": -13.902,
+      "validation": {
+        "wins": 0,
+        "losses": 3,
+        "draws": 5,
+        "points_for": 0,
+        "points_against": 14,
+        "returns": 98
+      }
+    },
+    {
+      "number": 24,
+      "parameters": {
+        "learning_rate": 0.0009886182440722049,
+        "gamma": 0.99061710311138,
+        "exploration_fraction": 0.3394433743690952
+      },
+      "score": -23.931,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 69
+      }
+    },
+    {
+      "number": 25,
+      "parameters": {
+        "learning_rate": 0.0006759807235886282,
+        "gamma": 0.9798027080569626,
+        "exploration_fraction": 0.4581204319918246
+      },
+      "score": -10.867,
+      "validation": {
+        "wins": 0,
+        "losses": 2,
+        "draws": 6,
+        "points_for": 0,
+        "points_against": 11,
+        "returns": 133
+      }
+    },
+    {
+      "number": 26,
+      "parameters": {
+        "learning_rate": 0.0002919218309780297,
+        "gamma": 0.9846380637231824,
+        "exploration_fraction": 0.29869636373973446
+      },
+      "score": -17.894,
+      "validation": {
+        "wins": 0,
+        "losses": 4,
+        "draws": 4,
+        "points_for": 0,
+        "points_against": 18,
+        "returns": 106
+      }
+    },
+    {
+      "number": 27,
+      "parameters": {
+        "learning_rate": 0.0004232926013375102,
+        "gamma": 0.9780279777578741,
+        "exploration_fraction": 0.6290096638524506
+      },
+      "score": -10.879,
+      "validation": {
+        "wins": 0,
+        "losses": 2,
+        "draws": 6,
+        "points_for": 0,
+        "points_against": 11,
+        "returns": 121
+      }
+    },
+    {
+      "number": 28,
+      "parameters": {
+        "learning_rate": 0.0009933841714021472,
+        "gamma": 0.9881050514985207,
+        "exploration_fraction": 0.20192557189904858
+      },
+      "score": -16.909,
+      "validation": {
+        "wins": 0,
+        "losses": 5,
+        "draws": 3,
+        "points_for": 0,
+        "points_against": 17,
+        "returns": 91
+      }
+    },
+    {
+      "number": 29,
+      "parameters": {
+        "learning_rate": 0.000789502904957659,
+        "gamma": 0.983469096456004,
+        "exploration_fraction": 0.3004234337556139
+      },
+      "score": 0.161,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 0,
+        "returns": 161
+      }
+    },
+    {
+      "number": 30,
+      "parameters": {
+        "learning_rate": 0.0007397408232819057,
+        "gamma": 0.9824766491717892,
+        "exploration_fraction": 0.2952669032130068
+      },
+      "score": -6.864,
+      "validation": {
+        "wins": 0,
+        "losses": 1,
+        "draws": 7,
+        "points_for": 0,
+        "points_against": 7,
+        "returns": 136
+      }
+    },
+    {
+      "number": 31,
+      "parameters": {
+        "learning_rate": 0.0007194697373992971,
+        "gamma": 0.9871899692987025,
+        "exploration_fraction": 0.16364668024175588
+      },
+      "score": -2.86,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 3,
+        "returns": 140
+      }
+    },
+    {
+      "number": 32,
+      "parameters": {
+        "learning_rate": 0.00038144335047979983,
+        "gamma": 0.9731983808078969,
+        "exploration_fraction": 0.43121655861692765
+      },
+      "score": -8.867,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 9,
+        "returns": 133
+      }
+    },
+    {
+      "number": 33,
+      "parameters": {
+        "learning_rate": 0.00047644283745813706,
+        "gamma": 0.9774779040506635,
+        "exploration_fraction": 0.20902909770051842
+      },
+      "score": -1.849,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 2,
+        "returns": 151
+      }
+    },
+    {
+      "number": 34,
+      "parameters": {
+        "learning_rate": 0.00018482912836782442,
+        "gamma": 0.9723922910777183,
+        "exploration_fraction": 0.6259933784150261
+      },
+      "score": -23.963,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 37
+      }
+    },
+    {
+      "number": 35,
+      "parameters": {
+        "learning_rate": 0.0008327159814482249,
+        "gamma": 0.9836412716034184,
+        "exploration_fraction": 0.3067103556478399
+      },
+      "score": -0.848,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 1,
+        "returns": 152
+      }
+    },
+    {
+      "number": 36,
+      "parameters": {
+        "learning_rate": 0.0006924816924604673,
+        "gamma": 0.9885478771409274,
+        "exploration_fraction": 0.3346020685663861
+      },
+      "score": 0.147,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 0,
+        "returns": 147
+      }
+    },
+    {
+      "number": 37,
+      "parameters": {
+        "learning_rate": 0.0008646229743609592,
+        "gamma": 0.9857215412620551,
+        "exploration_fraction": 0.270579938848471
+      },
+      "score": -17.917,
+      "validation": {
+        "wins": 0,
+        "losses": 4,
+        "draws": 4,
+        "points_for": 0,
+        "points_against": 18,
+        "returns": 83
+      }
+    },
+    {
+      "number": 38,
+      "parameters": {
+        "learning_rate": 0.0006807607653192133,
+        "gamma": 0.9796012455643208,
+        "exploration_fraction": 0.4239062721591257
+      },
+      "score": -1.863,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 2,
+        "returns": 137
+      }
+    },
+    {
+      "number": 39,
+      "parameters": {
+        "learning_rate": 0.0005970597102896372,
+        "gamma": 0.9824213350143991,
+        "exploration_fraction": 0.21310876884151914
+      },
+      "score": 0.149,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 0,
+        "returns": 149
+      }
+    },
+    {
+      "number": 40,
+      "parameters": {
+        "learning_rate": 0.0004506817613072744,
+        "gamma": 0.9767870943642748,
+        "exploration_fraction": 0.3348162794944753
+      },
+      "score": -3.854,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 4,
+        "returns": 146
+      }
+    },
+    {
+      "number": 41,
+      "parameters": {
+        "learning_rate": 0.0008216960549663411,
+        "gamma": 0.9830163573327937,
+        "exploration_fraction": 0.28915873810639137
+      },
+      "score": -2.853,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 3,
+        "returns": 147
+      }
+    },
+    {
+      "number": 42,
+      "parameters": {
+        "learning_rate": 0.0006347526564544054,
+        "gamma": 0.9896985719477491,
+        "exploration_fraction": 0.3419670726015759
+      },
+      "score": -0.846,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 1,
+        "returns": 154
+      }
+    },
+    {
+      "number": 43,
+      "parameters": {
+        "learning_rate": 0.0008591545583976284,
+        "gamma": 0.9954614612003572,
+        "exploration_fraction": 0.32904557242241794
+      },
+      "score": -21.945,
+      "validation": {
+        "wins": 0,
+        "losses": 7,
+        "draws": 1,
+        "points_for": 0,
+        "points_against": 22,
+        "returns": 55
+      }
+    },
+    {
+      "number": 44,
+      "parameters": {
+        "learning_rate": 0.000545707192711601,
+        "gamma": 0.9885038948530261,
+        "exploration_fraction": 0.3884754863367268
+      },
+      "score": -4.857,
+      "validation": {
+        "wins": 0,
+        "losses": 1,
+        "draws": 7,
+        "points_for": 0,
+        "points_against": 5,
+        "returns": 143
+      }
+    },
+    {
+      "number": 45,
+      "parameters": {
+        "learning_rate": 0.0003335887097627054,
+        "gamma": 0.9833650125511052,
+        "exploration_fraction": 0.23269782728336014
+      },
+      "score": -6.86,
+      "validation": {
+        "wins": 0,
+        "losses": 1,
+        "draws": 7,
+        "points_for": 0,
+        "points_against": 7,
+        "returns": 140
+      }
+    },
+    {
+      "number": 46,
+      "parameters": {
+        "learning_rate": 0.0005827338147223158,
+        "gamma": 0.9812131626274678,
+        "exploration_fraction": 0.22806169028777173
+      },
+      "score": -5.854,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 6,
+        "returns": 146
+      }
+    },
+    {
+      "number": 47,
+      "parameters": {
+        "learning_rate": 0.00019770952444504554,
+        "gamma": 0.9842177689346698,
+        "exploration_fraction": 0.2527648469012116
+      },
+      "score": -11.873,
+      "validation": {
+        "wins": 0,
+        "losses": 2,
+        "draws": 6,
+        "points_for": 0,
+        "points_against": 12,
+        "returns": 127
+      }
+    },
+    {
+      "number": 48,
+      "parameters": {
+        "learning_rate": 0.0006125048305880144,
+        "gamma": 0.9899111048755652,
+        "exploration_fraction": 0.3582780662294867
+      },
+      "score": -7.856,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 8,
+        "returns": 144
+      }
+    },
+    {
+      "number": 49,
+      "parameters": {
+        "learning_rate": 0.0004964178832463401,
+        "gamma": 0.9939643994348373,
+        "exploration_fraction": 0.4154771093239572
+      },
+      "score": -0.864,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 1,
+        "returns": 136
+      }
+    },
+    {
+      "number": 50,
+      "parameters": {
+        "learning_rate": 0.000656244337154765,
+        "gamma": 0.9897534498501435,
+        "exploration_fraction": 0.2690294030324499
+      },
+      "score": -1.867,
+      "validation": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 8,
+        "points_for": 0,
+        "points_against": 2,
+        "returns": 133
+      }
+    },
+    {
+      "number": 51,
+      "parameters": {
+        "learning_rate": 0.00030817708790641807,
+        "gamma": 0.9918310537778879,
+        "exploration_fraction": 0.3590475655195465
+      },
+      "score": -17.883,
+      "validation": {
+        "wins": 0,
+        "losses": 4,
+        "draws": 4,
+        "points_for": 0,
+        "points_against": 18,
+        "returns": 117
+      }
+    },
+    {
+      "number": 52,
+      "parameters": {
+        "learning_rate": 0.000786517446633104,
+        "gamma": 0.9819751523112893,
+        "exploration_fraction": 0.31664207859910115
+      },
+      "score": -23.946,
+      "validation": {
+        "wins": 0,
+        "losses": 8,
+        "draws": 0,
+        "points_for": 0,
+        "points_against": 24,
+        "returns": 54
+      }
+    },
+    {
+      "number": 53,
+      "parameters": {
+        "learning_rate": 0.00042399785288396095,
+        "gamma": 0.9852291875732812,
+        "exploration_fraction": 0.318196174720758
+      },
+      "score": -21.908,
+      "validation": {
+        "wins": 0,
+        "losses": 6,
+        "draws": 2,
+        "points_for": 0,
+        "points_against": 22,
+        "returns": 92
+      }
+    },
+    {
+      "number": 54,
+      "parameters": {
+        "learning_rate": 0.0005964638575290396,
+        "gamma": 0.9881360232418939,
+        "exploration_fraction": 0.35141325573917526
+      },
+      "score": -16.92,
+      "validation": {
+        "wins": 0,
+        "losses": 4,
+        "draws": 4,
+        "points_for": 0,
+        "points_against": 17,
+        "returns": 80
+      }
+    },
+    {
+      "number": 55,
+      "parameters": {
+        "learning_rate": 0.0008656685959155207,
+        "gamma": 0.9942483058863264,
+        "exploration_fraction": 0.40478861103560115
+      },
+      "score": -20.957,
+      "validation": {
+        "wins": 0,
+        "losses": 7,
+        "draws": 1,
+        "points_for": 0,
+        "points_against": 21,
+        "returns": 43
+      }
+    }
+  ],
+  "baseline_test": {
+    "wins": 0,
+    "losses": 12,
+    "draws": 0,
+    "points_for": 0,
+    "points_against": 36,
+    "returns": 0
+  }
+}
