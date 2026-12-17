@@ -16,11 +16,15 @@ services:
     network_mode: host
 
     environment:
-      # Caddy owns 127.0.0.1:8080 and proxies games.henzmiguel.dev here.
-      PONG_ADDR: "127.0.0.1:8084"
+      # Coolify's proxy (coolify-proxy, caddy) reaches this over the host's
+      # docker0 gateway, so bind the relay on 172.17.0.1:8084 (not loopback).
+      # The route for games.henzmiguel.dev is a dynamic Caddy config on the
+      # server (/data/coolify/proxy/dynamic/games.caddy) because a host-network
+      # service cannot get an upstream from Coolify's compose labels.
+      PONG_ADDR: "172.17.0.1:8084"
 
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8084/"]
+      test: ["CMD", "wget", "-qO-", "http://172.17.0.1:8084/"]
       interval: 30s
       timeout: 5s
       retries: 3
